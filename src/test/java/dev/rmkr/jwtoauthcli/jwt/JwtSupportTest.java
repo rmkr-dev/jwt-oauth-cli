@@ -391,5 +391,43 @@ class JwtSupportTest {
     assertEquals(true, verified.get("valid"));
   }
 
+  @Test
+  void verifyRejectsNotBeforeOutsideLeeway() throws Exception {
+    long now = 1_700_000_000L;
+    Map<String, Object> claims = new LinkedHashMap<>();
+    claims.put("sub", "user-1");
+    claims.put("nbf", now + 120);
+    claims.put("exp", now + 600);
+    String token = signHs256(claims, HMAC_SECRET);
 
+    Map<String, Object> options = new LinkedHashMap<>();
+    options.put("secret", HMAC_SECRET);
+    options.put("expLeewaySeconds", 60L);
+    options.put("nowSec", now);
+
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> JwtSupport.verify(token, options));
+    assertTrue(ex.getMessage().contains("not yet valid"));
+  }
+
+  @Test
+  void verifyAllowsNotBeforeWithinLeeway() throws Exception {
+    long now = 1_700_000_000L;
+    Map<String, Object> claims = new LinkedHashMap<>();
+    claims.put("sub", "user-1");
+    claims.put("nbf", now + 30);
+    claims.put("exp", now + 600);
+    String token = signHs256(claims, HMAC_SECRET);
+
+    Map<String, Object> options = new LinkedHashMap<>();
+    options.put("secret", HMAC_SECRET);
+    options.put("expLeewaySeconds", 60L);
+    options.put("nowSec", now);
+
+    Map<String, Object> result = JwtSupport.verify(token, options);
+    assertEquals(true, result.get("valid"));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> checked = (Map<String, Object>) result.get("claimsChecked");
+    assertTrue(checked.containsKey("nbf"));
+  }
 }

@@ -9,6 +9,7 @@ import com.nimbusds.jose.crypto.ECDSAVerifier;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
+import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKMatcher;
@@ -158,7 +159,7 @@ public final class JwtSupport {
    *   <li>{@code jwksFetcher} - optional {@link JwksFetcher} (defaults to HTTP GET)</li>
    *   <li>{@code iss} - expected issuer (optional)</li>
    *   <li>{@code aud} - expected audience (optional)</li>
-   *   <li>{@code expLeewaySeconds} - clock skew for exp (default 60)</li>
+   *   <li>{@code expLeewaySeconds} - clock skew for exp and nbf (default 60)</li>
    *   <li>{@code nowSec} - evaluation time override for tests</li>
    * </ul>
    *
@@ -240,6 +241,7 @@ public final class JwtSupport {
 
     Map<String, Object> claimsChecked = new LinkedHashMap<>();
     checkExpiration(claims, now, leeway, claimsChecked);
+    checkNotBefore(claims, now, leeway, claimsChecked);
 
     String expectedIss = asNullableString(opts.get("iss"));
     if (expectedIss != null && !expectedIss.isEmpty()) {
@@ -358,9 +360,15 @@ public final class JwtSupport {
       throw new IllegalArgumentException(
           "Algorithm " + algName + " does not match RSA key (expected RS*/PS*)");
     }
-    if (signingJwk instanceof ECKey && !JWSAlgorithm.Family.EC.contains(alg)) {
-      throw new IllegalArgumentException(
-          "Algorithm " + algName + " does not match EC key (expected ES*)");
+    if (signingJwk instanceof ECKey ec) {
+      if (!JWSAlgorithm.Family.EC.contains(alg)) {
+        throw new IllegalArgumentException(
+            "Algorithm " + algName + " does not match EC key (expected ES*)");
+      }
+      if (ec.getCurve() != null && !Curve.forJWSAlgorithm(alg).contains(ec.getCurve())) {
+        throw new IllegalArgumentException(
+            "Algorithm " + alg.getName() + " does not match EC curve " + ec.getCurve().getName());
+      }
     }
     if (signingJwk != null && !(signingJwk instanceof RSAKey) && !(signingJwk instanceof ECKey)) {
       throw new IllegalArgumentException(
@@ -659,23 +667,40 @@ public final class JwtSupport {
 
   private static void checkExpiration(
       JWTClaimsSet claims, long now, long leeway, Map<String, Object> claimsChecked) {
-    Long exp = null;
-    if (claims.getExpirationTime() != null) {
-      exp = claims.getExpirationTime().toInstant().getEpochSecond();
-    }
-    if (exp == null) {
-      exp = asLong(claims.getClaim("exp"));
-    }
+    Long exp = resolveTimeClaim(claims.getExpirationTime(), claims.getClaim("exp"));
     if (exp != null) {
       if (now > exp + leeway) {
         throw new IllegalArgumentException(
             "JWT expired (exp=" + exp + ", now=" + now + ", leeway=" + leeway + ")");
       }
-      Map<String, Object> expCheck = new LinkedHashMap<>();
-      expCheck.put("exp", exp);
-      expCheck.put("leewaySeconds", leeway);
-      claimsChecked.put("exp", expCheck);
+      claimsChecked.put("exp", timeCheckEntry("exp", exp, leeway));
     }
+  }
+
+  private static void checkNotBefore(
+      JWTClaimsSet claims, long now, long leeway, Map<String, Object> claimsChecked) {
+    Long nbf = resolveTimeClaim(claims.getNotBeforeTime(), claims.getClaim("nbf"));
+    if (nbf != null) {
+      if (now + leeway < nbf) {
+        throw new IllegalArgumentException(
+            "JWT not yet valid (nbf=" + nbf + ", now=" + now + ", leeway=" + leeway + ")");
+      }
+      claimsChecked.put("nbf", timeCheckEntry("nbf", nbf, leeway));
+    }
+  }
+
+  private static Long resolveTimeClaim(Date dateClaim, Object rawClaim) {
+    if (dateClaim != null) {
+      return dateClaim.toInstant().getEpochSecond();
+    }
+    return asLong(rawClaim);
+  }
+
+  private static Map<String, Object> timeCheckEntry(String claim, long value, long leeway) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put(claim, value);
+    entry.put("leewaySeconds", leeway);
+    return entry;
   }
 
   private static Long asLong(Object raw) {

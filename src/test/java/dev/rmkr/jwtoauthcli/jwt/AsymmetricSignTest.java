@@ -120,6 +120,18 @@ class AsymmetricSignTest {
   }
 
   @Test
+  void mismatchedEcCurveAndAlgIsRejected() throws Exception {
+    Path priv = write("ec.json", KeyGenSupport.generate("ES256", "ec-k", 2048).get("jwk"));
+    Map<String, Object> opts = new LinkedHashMap<>();
+    opts.put("jwkFile", priv.toString());
+    opts.put("alg", "ES384");
+    opts.put("algExplicit", true);
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> JwtSupport.sign(opts));
+    assertTrue(ex.getMessage().contains("curve"));
+  }
+
+  @Test
   void multipleVerifySourcesAreRejected() {
     Map<String, Object> opts = new LinkedHashMap<>();
     opts.put("jwksFile", "a.json");

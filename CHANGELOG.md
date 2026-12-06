@@ -7,6 +7,21 @@ merged to `main`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `jwt verify`: ignore `JWT_OAUTH_HMAC_SECRET` when `--jwks-url` or
+  `--jwks-file` is passed without `--secret`, instead of rejecting the command
+  for having multiple key sources.
+- `JwtSupport.verify`: enforce the `nbf` (Not Before) claim against
+  `now + expLeewaySeconds` and record `nbf` in `claimsChecked`.
+- `JwtSupport.sign`: validate that the explicit `alg` matches the EC JWK curve
+  before signing.
+
+### Security
+
+- Scope `CI` workflow permissions to `contents: read` and add `concurrency`
+  cancellation for pull requests.
+
 ## [1.0.0] - 2026-10-15
 
 The authorization code flow can now be tested end to end from a terminal:

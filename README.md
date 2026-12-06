@@ -49,8 +49,11 @@ java -jar target/jwt-oauth-cli-1.0.0.jar jwt inspect eyJhbGciOiJub25lIn0.eyJzdWI
 ### JWT verify
 
 Verify a signature locally. Use an HMAC secret for HS256/HS384/HS512, or a JWKS
-URL for RS*/ES* (matched by `kid` and `alg`). Prefer
-`JWT_OAUTH_HMAC_SECRET` over `--secret`.
+URL/file for RS*/PS*/ES* (matched by `kid` and `alg`). Prefer
+`JWT_OAUTH_HMAC_SECRET` over `--secret`; when `--jwks-url` or `--jwks-file` is
+passed without `--secret`, `JWT_OAUTH_HMAC_SECRET` is ignored. Verification checks
+`exp` and `nbf` (within `--exp-leeway-seconds`, default 60s) as well as optional
+`--iss` and `--aud`.
 
 HMAC:
 

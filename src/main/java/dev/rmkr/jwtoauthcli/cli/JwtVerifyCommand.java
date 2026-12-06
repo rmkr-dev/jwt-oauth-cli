@@ -5,10 +5,12 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
 
 import static dev.rmkr.jwtoauthcli.cli.CliJson.writeJson;
 
@@ -43,7 +45,7 @@ public class JwtVerifyCommand implements Callable<Integer> {
 
   @Option(
       names = "--exp-leeway-seconds",
-      description = "Clock skew leeway for exp claim (default: ${DEFAULT-VALUE})",
+      description = "Clock skew leeway in seconds for exp and nbf claims (default: ${DEFAULT-VALUE})",
       defaultValue = "60")
   long expLeewaySeconds;
 
@@ -52,23 +54,30 @@ public class JwtVerifyCommand implements Callable<Integer> {
       description = "Print compact single-line JSON")
   boolean compact;
 
+  PrintStream out = System.out;
+  PrintStream errStream = System.err;
+  Function<String, String> envLookup = System::getenv;
+
   @Override
   public Integer call() {
-    PrintWriter err = new PrintWriter(System.err, true);
+    PrintWriter err = new PrintWriter(errStream, true);
     try {
+      boolean hasJwksUrl = jwksUrl != null && !jwksUrl.isEmpty();
+      boolean hasJwksFile = jwksFile != null && !jwksFile.isEmpty();
       String hmac = secret;
-      if (hmac == null || hmac.isEmpty()) {
-        hmac = System.getenv("JWT_OAUTH_HMAC_SECRET");
+      // Only fall back to JWT_OAUTH_HMAC_SECRET when no JWKS verification source was given.
+      if ((hmac == null || hmac.isEmpty()) && !hasJwksUrl && !hasJwksFile) {
+        hmac = envLookup.apply("JWT_OAUTH_HMAC_SECRET");
       }
 
       Map<String, Object> options = new LinkedHashMap<>();
       if (hmac != null && !hmac.isEmpty()) {
         options.put("secret", hmac);
       }
-      if (jwksUrl != null && !jwksUrl.isEmpty()) {
+      if (hasJwksUrl) {
         options.put("jwksUrl", jwksUrl);
       }
-      if (jwksFile != null && !jwksFile.isEmpty()) {
+      if (hasJwksFile) {
         options.put("jwksFile", jwksFile);
       }
       if (iss != null && !iss.isEmpty()) {
@@ -80,7 +89,7 @@ public class JwtVerifyCommand implements Callable<Integer> {
       options.put("expLeewaySeconds", expLeewaySeconds);
 
       Map<String, Object> result = JwtSupport.verify(token, options);
-      writeJson(System.out, result, compact);
+      writeJson(out, result, compact);
       return 0;
     } catch (Exception e) {
       err.println(e.getMessage());
